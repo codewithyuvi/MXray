@@ -92,7 +92,7 @@ export function traceSteps(result: { status: Status; reason: Reason; smtpCode: n
       set(4, "pass", reply || "Accepted");
       break;
     case "mailbox_rejected":
-      set(3, "pass", "Rejects made-up addresses");
+      set(3, "pass", "Not a catch-all");
       set(4, "fail", reply || "Rejected");
       break;
     case "confirmed_by_reply":
