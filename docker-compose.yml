@@ -1,0 +1,21 @@
+name: mxray
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mxray
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mxray}
+      POSTGRES_DB: mxray
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mxray"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:
