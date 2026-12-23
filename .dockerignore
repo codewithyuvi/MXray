@@ -1,7 +1,4 @@
 node_modules
-.next
-.git
-.claude
-.env
-.env.local
 *.md
+# Hidden files, including .env and .git
+.*
