@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AutoRefresh } from "../components/auto-refresh.tsx";
 import { CheckForm } from "../components/check-form.tsx";
 import { UploadForm } from "../components/upload-form.tsx";
 import { WorkerNotice } from "../components/worker-notice.tsx";
@@ -9,8 +10,10 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const db = getDb();
   const [worker, jobs] = await Promise.all([getWorkerState(db), listJobs(db)]);
+  const isChanging = !worker.online || jobs.some((job) => job.status !== "done");
   return (
     <main>
+      {isChanging && <AutoRefresh />}
       <WorkerNotice worker={worker} />
       <CheckForm />
       <section className="lists" aria-labelledby="list-title">
