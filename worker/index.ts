@@ -1,5 +1,4 @@
 import { createDns } from "../lib/core/dns.ts";
-import { createHelper, HELPER_NAME } from "../lib/core/helper.ts";
 import { readWorkerConfig } from "../lib/server/config.ts";
 import { createDb, migrate } from "../lib/server/db.ts";
 import { isPort25Open } from "../lib/server/network.ts";
@@ -15,32 +14,22 @@ const dns = createDns(config.dnsServers);
 await migrate(db);
 
 let port25: "open" | "blocked" | "off" = "off";
-let helper = config.helperKey ? createHelper(config.helperKey) : null;
-let helperRefused = false;
 let stopping = false;
 const active = new Set<Promise<void>>();
-const context: WorkerContext = { db, dns, config, canProbe: () => port25 === "open", helper: () => helper, onHelperRefused: refuseHelper };
-
-function refuseHelper() {
-  if (helperRefused) return;
-  console.error(`${HELPER_NAME} refused the key. Fix QEV_API_KEY in .env, then restart the worker.`);
-  helper = null;
-  helperRefused = true;
-}
+const context: WorkerContext = { db, dns, config, canProbe: () => port25 === "open" };
 
 async function checkPort() {
   if (config.probe === "off") return;
   const now = (await isPort25Open(dns)) ? "open" : "blocked";
-  if (now !== port25) console.log(`Port 25 is ${now}. ${now === "open" ? "Mailbox checks are on." : helper ? `Mailbox checks go through ${HELPER_NAME}.` : "Mailbox checks are skipped."}`);
+  if (now !== port25) console.log(`Port 25 is ${now}. ${now === "open" ? "Mailbox checks are on." : "Mailbox checks are skipped."}`);
   port25 = now;
 }
 
 async function heartbeat() {
   await db.query(
-    `insert into worker_status (id, last_seen, port25, helper) values (1, now(), $1, $2)
-     on conflict (id) do update
-        set last_seen = excluded.last_seen, port25 = excluded.port25, helper = excluded.helper`,
-    [port25, helperRefused ? "bad_key" : helper ? "on" : "off"],
+    `insert into worker_status (id, last_seen, port25) values (1, now(), $1)
+     on conflict (id) do update set last_seen = excluded.last_seen, port25 = excluded.port25`,
+    [port25],
   );
   const count = await requeueAbandoned(db);
   if (count) console.log(`Put back ${count} unfinished address(es).`);
