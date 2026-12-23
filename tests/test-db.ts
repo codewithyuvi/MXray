@@ -9,6 +9,8 @@ export async function createTestDb(): Promise<{ db: Db; drop: () => Promise<void
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
   await admin.query(`create database ${name}`);
+  // This database is thrown away, so there is no need to wait for the disk.
+  await admin.query(`alter database ${name} set synchronous_commit = off`);
   const url = new URL(ADMIN_URL);
   url.pathname = `/${name}`;
   const db = createDb(url.toString());
