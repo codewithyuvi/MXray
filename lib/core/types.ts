@@ -10,7 +10,6 @@ export type Reason =
   | "greylisted"
   | "timeout"
   | "port_25_blocked"
-  | "daily_limit"
   | "provider_hides_result"
   | "blocked_by_server"
   | "dns_error"

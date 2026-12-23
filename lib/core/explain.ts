@@ -20,7 +20,6 @@ const REASON_TEXT: Record<Reason, string> = {
   greylisted: "The mail server asked us to try again later.",
   timeout: "The mail server couldn't be reached or didn't answer in time.",
   port_25_blocked: "The worker can't use port 25, so the mailbox wasn't checked.",
-  daily_limit: "Today's free mailbox checks are used up. Try again tomorrow.",
   provider_hides_result: "The mail provider doesn't reliably say whether a mailbox exists.",
   blocked_by_server: "The mail server refused to talk to us, which says nothing about the mailbox.",
   dns_error: "The domain lookup failed. Try again later.",
@@ -106,10 +105,6 @@ export function traceSteps(result: { status: Status; reason: Reason; smtpCode: n
     case "port_25_blocked":
       set(3, "skip", "Port 25 is blocked");
       set(4, "skip", "Port 25 is blocked");
-      break;
-    case "daily_limit":
-      set(3, "skip", "No free checks left today");
-      set(4, "skip", "No free checks left today");
       break;
     default:
       set(4, status === "invalid" ? "fail" : "warn", reply || explainReason(reason));
