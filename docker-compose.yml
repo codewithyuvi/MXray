@@ -17,5 +17,34 @@ services:
       timeout: 3s
       retries: 20
 
+  # The web app and worker only start with: docker compose --profile app up -d
+  web:
+    profiles: [app]
+    build: .
+    image: mxray
+    env_file: .env
+    environment: &app-environment
+      DATABASE_URL: postgres://mxray:${POSTGRES_PASSWORD:-mxray}@db:5432/mxray
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    restart: unless-stopped
+
+  worker:
+    profiles: [app]
+    image: mxray
+    build: .
+    command: ["node", "worker/index.ts"]
+    env_file: .env
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   db-data:
