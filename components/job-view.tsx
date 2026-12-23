@@ -57,7 +57,7 @@ export function JobView({ initialJob, initialRows }: { initialJob: JobProgress; 
       </div>
 
       {!finished && <WorkerNotice worker={job.worker} />}
-      <div>
+      <div className="progress-block">
         <p role="status">
           {finished ? `All ${job.total} checked.` : `${job.done} of ${job.total} checked.`}
           {job.retrying > 0 && ` ${job.retrying} will be tried again in a few minutes.`}

@@ -119,6 +119,7 @@ main > * { min-width: 0; }
 /* Results */
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 1rem; }
 .page-head h1 { overflow-wrap: anywhere; }
+.progress-block { display: grid; gap: 0.625rem; }
 .progress { height: 0.5rem; border-radius: 4px; background: #cfdade; overflow: hidden; }
 .progress > div { height: 100%; background: var(--action); transition: width 0.4s; }
 .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -135,7 +136,7 @@ tbody tr { border-top: 1px solid var(--line); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.address { overflow-wrap: anywhere; min-width: 13rem; }
 td.why { min-width: 15rem; }
-.status { display: inline-flex; align-items: center; gap: 0.4375rem; font-weight: 600; white-space: nowrap; }
+.status { display: inline-flex; vertical-align: top; align-items: center; gap: 0.4375rem; font-weight: 600; white-space: nowrap; }
 .status::before { content: ""; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: currentColor; flex: none; }
 .status[data-status="valid"] { color: var(--valid); }
 .status[data-status="catch_all"] { color: var(--catch_all); }
