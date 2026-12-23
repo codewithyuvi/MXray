@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import type { Dns, MxLookup } from "../lib/core/dns.ts";
+import { readAnswer, type Helper, type HelperAnswer } from "../lib/core/helper.ts";
 import { readWorkerConfig } from "../lib/server/config.ts";
 import type { Db } from "../lib/server/db.ts";
 import { isPublicAddress } from "../lib/server/network.ts";
@@ -34,7 +35,7 @@ before(async () => ({ db, drop } = await createTestDb()));
 after(() => drop());
 beforeEach(async () => {
   lookups = [];
-  await db.query("truncate jobs, job_rows, checks, domains, throttles restart identity cascade");
+  await db.query("delete from jobs; delete from checks; delete from domains; delete from throttles");
 });
 afterEach(async () => {
   await server?.close();
@@ -60,7 +61,7 @@ const addJob = (emails: string[], kind: "single" | "file" = "file", name: string
 async function drain(context: WorkerContext, skipWaits = true) {
   let count = 0;
   for (;;) {
-    if (skipWaits) await db.query("truncate throttles");
+    if (skipWaits) await db.query("delete from throttles");
     const row = await claimRow(db, context.config.serverGapMs);
     if (!row) return count;
     await processRow(context, row);
@@ -211,6 +212,115 @@ test("with port 25 blocked, only the offline checks run", async () => {
     "hr@acme.com risky role_account",
   ]);
   assert.equal(server!.connections, 0);
+});
+
+/** A stand-in for the helper service, with a limited number of credits. */
+function fakeHelper(credits = 100) {
+  const asked: string[] = [];
+  const state = { credits, asked, answer: null as HelperAnswer | null };
+  const helper: Helper = {
+    async check(email) {
+      if (state.answer) return state.answer;
+      if (state.credits <= 0) return { kind: "no_credits" };
+      state.credits--;
+      asked.push(email);
+      if (email.endsWith("@beta.com")) return readAnswer({ result: "valid", reason: "accepted_email", accept_all: "true" });
+      return email.startsWith("ghost")
+        ? readAnswer({ result: "invalid", reason: "rejected_email" })
+        : readAnswer({ result: "valid", reason: "accepted_email", accept_all: "false", safe_to_send: "true" });
+    },
+  };
+  return { state, helper };
+}
+
+test("with port 25 blocked, the helper checks mailboxes and no credit is wasted", async () => {
+  const { state, helper } = fakeHelper();
+  const context = await setup({}, { canProbe: () => false, helper: () => helper });
+  const jobId = await addJob([
+    "asha@acme.com", "ghost@acme.com", "a@beta.com", "b@beta.com", "sam@gsuite.com",
+    "hr@acme.com", "x@gone.com", "bad", "x@mailinator.com", "asha@acme.com",
+  ]);
+  await drain(context);
+  assert.deepEqual(await brief(jobId), [
+    "asha@acme.com valid mailbox_accepted",
+    "ghost@acme.com invalid mailbox_rejected",
+    "a@beta.com catch_all accept_all",
+    "b@beta.com catch_all accept_all",
+    "sam@gsuite.com valid mailbox_accepted",
+    "hr@acme.com risky role_account",
+    "x@gone.com invalid no_domain",
+    "bad invalid bad_syntax",
+    "x@mailinator.com risky disposable_domain",
+    "asha@acme.com valid mailbox_accepted",
+  ]);
+  assert.deepEqual(state.asked.sort(), ["a@beta.com", "asha@acme.com", "ghost@acme.com", "sam@gsuite.com"]);
+  assert.equal(server!.connections, 0);
+});
+
+test("a list waits when the daily credits run out, then carries on", async () => {
+  const { state, helper } = fakeHelper(1);
+  const context = await setup({}, { canProbe: () => false, helper: () => helper });
+  const jobId = await addJob(["a@acme.com", "b@gsuite.com", "x@gone.com"]);
+  const step = async () => {
+    // Clears the short gaps but keeps an hour-long pause, as waiting a moment would.
+    await db.query("update throttles set next_at = now() where next_at < now() + interval '2 minutes'");
+    const row = await claimRow(db, 10_000);
+    if (row) await processRow(context, row);
+    return row !== null;
+  };
+  while (await step());
+  assert.deepEqual((await results(jobId)).map((row) => [row.state, row.reason]), [
+    ["done", "mailbox_accepted"], ["queued", null], ["done", "no_domain"],
+  ]);
+  const { rows } = await db.query("select extract(epoch from next_at - now()) / 60 as minutes from throttles where key = 'server:helper'");
+  assert.ok(rows[0].minutes > 55 && rows[0].minutes <= 60);
+
+  // Someone checking one address gets an answer now instead of waiting.
+  const single = await addJob(["c@acme.com", "x@gone.com"], "single");
+  while (await step());
+  assert.deepEqual(await brief(single), ["c@acme.com unknown daily_limit", "x@gone.com invalid no_domain"]);
+
+  state.credits = 5;
+  await db.query("update throttles set next_at = now()");
+  while (await step());
+  assert.deepEqual(await brief(jobId), [
+    "a@acme.com valid mailbox_accepted", "b@gsuite.com valid mailbox_accepted", "x@gone.com invalid no_domain",
+  ]);
+});
+
+test("a refused key turns the helper off", async () => {
+  const { state, helper } = fakeHelper();
+  state.answer = { kind: "bad_key" };
+  let current: Helper | null = helper;
+  const context = await setup({}, { canProbe: () => false, helper: () => current, onHelperRefused: () => (current = null) });
+  const jobId = await addJob(["a@acme.com", "b@acme.com"]);
+  await drain(context);
+  assert.equal(current, null);
+  assert.ok((await brief(jobId)).every((line) => line.endsWith("unknown port_25_blocked")));
+});
+
+test("a helper failure is tried once more", async () => {
+  const { state, helper } = fakeHelper();
+  state.answer = { kind: "failed", message: "down" };
+  const context = await setup({}, { canProbe: () => false, helper: () => helper });
+  const jobId = await addJob(["a@acme.com"]);
+  await drain(context);
+  assert.equal((await results(jobId))[0].state, "queued");
+  await db.query("update job_rows set run_at = now()");
+  await drain(context);
+  assert.deepEqual(await brief(jobId), ["a@acme.com unknown timeout"]);
+});
+
+test("rows waiting for the helper use port 25 once it opens", async () => {
+  const { state, helper } = fakeHelper();
+  let open = false;
+  const context = await setup({ rcpt: knows("a@acme.com") }, { canProbe: () => open, helper: () => helper });
+  const jobId = await addJob(["a@acme.com"]);
+  await processRow(context, (await claimRow(db, 10_000))!);
+  open = true;
+  await drain(context);
+  assert.deepEqual(await brief(jobId), ["a@acme.com valid mailbox_accepted"]);
+  assert.deepEqual([state.asked.length, server!.connections], [0, 1]);
 });
 
 test("an accepted Google address is unknown unless Google is trusted", async () => {
