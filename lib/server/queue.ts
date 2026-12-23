@@ -17,13 +17,7 @@ export interface QueueRow {
   attempts: number;
   domain: string | null;
   serverKey: string | null;
-  /** True for a single check, where someone is waiting for the answer. */
-  urgent: boolean;
 }
-
-/** Stands in for the mail server on rows that the helper service will check. */
-export const HELPER_KEY = "helper";
-const HELPER_GAP_MS = 1000;
 
 /** Longest a domain stays reserved while one of its addresses is being probed. */
 const DOMAIN_LEASE_MS = 60_000;
@@ -57,7 +51,7 @@ export async function claimRow(db: Db, serverGapMs: number): Promise<QueueRow | 
   return transaction(db, async (client) => {
     await client.query("select pg_advisory_xact_lock(72111)");
     const { rows } = await client.query(
-      `select r.id, r.job_id, r.email, r.person_name, r.stage, r.attempts, r.domain, r.server_key, r.priority
+      `select r.id, r.job_id, r.email, r.person_name, r.stage, r.attempts, r.domain, r.server_key
          from job_rows r
          left join throttles d on d.key = 'domain:' || r.domain
          left join throttles s on s.key = 'server:' || r.server_key
@@ -77,8 +71,7 @@ export async function claimRow(db: Db, serverGapMs: number): Promise<QueueRow | 
         `insert into throttles (key, next_at)
          values ($1, now() + $2 * interval '1 ms'), ($3, now() + $4 * interval '1 ms')
          on conflict (key) do update set next_at = excluded.next_at`,
-        [`domain:${row.domain}`, DOMAIN_LEASE_MS, `server:${row.server_key}`,
-          row.server_key === HELPER_KEY ? HELPER_GAP_MS : serverGapMs],
+        [`domain:${row.domain}`, DOMAIN_LEASE_MS, `server:${row.server_key}`, serverGapMs],
       );
     }
     return {
@@ -90,7 +83,6 @@ export async function claimRow(db: Db, serverGapMs: number): Promise<QueueRow | 
       attempts: row.attempts,
       domain: row.domain,
       serverKey: row.server_key,
-      urgent: row.priority > 0,
     };
   });
 }
@@ -109,33 +101,6 @@ export async function sendToProbe(db: Db, row: QueueRow, domain: string, serverK
     `update job_rows set state = 'queued', stage = 'probe', domain = $2, server_key = $3
       where id = $1 and state = 'running'`,
     [row.id, domain, serverKey],
-  );
-}
-
-/** Stops all helper checks for a while, for example until the daily credits renew. */
-export async function pauseHelper(db: Db, forMs: number): Promise<void> {
-  await db.query(
-    `insert into throttles (key, next_at) values ($1, now() + $2 * interval '1 ms')
-     on conflict (key) do update set next_at = excluded.next_at`,
-    [`server:${HELPER_KEY}`, forMs],
-  );
-}
-
-/** True when the pause is too long for someone to wait through. */
-export async function isHelperPaused(db: Db): Promise<boolean> {
-  const { rowCount } = await db.query(
-    `select 1 from throttles where key = $1 and next_at > now() + interval '2 minutes'`,
-    [`server:${HELPER_KEY}`],
-  );
-  return Boolean(rowCount);
-}
-
-/** Puts a row back without a result. */
-export async function postponeRow(db: Db, row: QueueRow, forMs: number, countAttempt: boolean): Promise<void> {
-  await db.query(
-    `update job_rows set state = 'queued', run_at = now() + $2 * interval '1 ms', attempts = attempts + $3
-      where id = $1 and state = 'running'`,
-    [row.id, forMs, countAttempt ? 1 : 0],
   );
 }
 
