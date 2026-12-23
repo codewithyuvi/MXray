@@ -66,7 +66,9 @@ export function JobView({ initialJob, initialRows }: { initialJob: JobProgress; 
           <>
             <div className="progress" aria-hidden="true"><div style={{ width: `${percent}%` }} /></div>
             <p className="muted">
-              Checks to the same mail server are spaced out, so a long list can take up to an hour. You can close this page.
+              {job.worker.helper === "on" || job.worker.helper === "limit"
+                ? "The free mailbox checks are limited to 100 a day, so a long list can take a few days. You can close this page, but keep the worker running."
+                : "Checks to the same mail server are spaced out, so a long list can take up to an hour. You can close this page."}
             </p>
           </>
         )}
