@@ -50,6 +50,7 @@ test("explains files it can't use", () => {
   assert.throws(() => parseCsv(""), /empty/);
   assert.throws(() => parseCsv("email\n"), /no rows/);
   assert.throws(() => parseCsv("a,b\n1,2\n"), /No email column/);
+  assert.throws(() => parseCsv("PK\x03\x04\0\0"), /isn't a CSV/);
   assert.throws(() => parseCsv("email\n" + "a@acme.com\n".repeat(1001)), /1001 rows/);
   assert.equal(parseCsv("email\n" + "a@acme.com\n".repeat(1000)).rows.length, 1000);
 });

@@ -9,9 +9,9 @@ const WAIT_MS = 14_000;
 
 export async function POST(request: Request) {
   const body = await readJson(request);
-  const email = body?.email;
-  const name = typeof body?.name === "string" ? body.name.trim().slice(0, 200) || null : null;
-  if (typeof email !== "string" || !email.trim() || email.length > 500) {
+  const email = typeof body?.email === "string" ? body.email.replaceAll("\0", "").toWellFormed() : null;
+  const name = typeof body?.name === "string" ? body.name.replaceAll("\0", "").toWellFormed().trim().slice(0, 200) || null : null;
+  if (!email?.trim() || email.length > 500) {
     return errorResponse(400, 'Send an address as JSON: { "email": "someone@company.com" }.');
   }
 

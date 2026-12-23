@@ -13,7 +13,8 @@ const looksLikeEmail = (cell: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(norma
 
 /** Reads a CSV with or without a header row and finds its email column. */
 export function parseCsv(text: string): { headers: string[] | null; rows: NewRow[] } {
-  const clean = text.replace(/^\uFEFF/, "");
+  if (text.includes("\0")) throw new CsvError("This isn't a CSV file. In Excel or Sheets, save or download it as CSV (UTF-8) first.");
+  const clean = text.replace(/^\uFEFF/, "").toWellFormed();
   const parsed = Papa.parse<string[]>(clean, { skipEmptyLines: "greedy", delimiter: findDelimiter(clean) });
   const broken = parsed.errors.find((error) => error.type === "Quotes");
   if (broken) throw new CsvError(`Row ${(broken.row ?? 0) + 1} has a quote mark that is never closed.`);
