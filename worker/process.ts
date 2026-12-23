@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { detectProvider, mailServerGroup, type Dns } from "../lib/core/dns.ts";
+import { HELPER_NAME, type Helper } from "../lib/core/helper.ts";
 import { isDisposableDomain, isRoleAccount } from "../lib/core/lists.ts";
 import { findPattern } from "../lib/core/pattern.ts";
 import { probeMailbox } from "../lib/core/smtp.ts";
@@ -8,7 +9,9 @@ import { makeVerdict, verdictFromProbe, type Subject } from "../lib/core/verdict
 import type { WorkerConfig } from "../lib/server/config.ts";
 import type { Db } from "../lib/server/db.ts";
 import { findTargets } from "../lib/server/network.ts";
-import { finishRow, releaseThrottle, sendToProbe, type QueueRow } from "../lib/server/queue.ts";
+import {
+  finishRow, HELPER_KEY, isHelperPaused, pauseHelper, postponeRow, releaseThrottle, sendToProbe, type QueueRow,
+} from "../lib/server/queue.ts";
 import {
   findCachedCheck, getFreshDomain, knownPattern, saveCatchAll, saveDomain, type DomainRecord,
 } from "../lib/server/store.ts";
@@ -18,6 +21,9 @@ export interface WorkerContext {
   dns: Dns;
   config: WorkerConfig;
   canProbe: () => boolean;
+  /** Checks mailboxes for us while port 25 is blocked. Null when it isn't set up or its key was refused. */
+  helper?: () => Helper | null;
+  onHelperRefused?: () => void;
   /** For tests, which talk to a mail server on this machine. */
   smtp?: { port: number; allowPrivate: boolean };
 }
@@ -67,11 +73,15 @@ async function work(context: WorkerContext, row: QueueRow, onProbe: () => void):
   if (record.mxState !== "ok") return finish("invalid", record.mxState);
   if (isDisposableDomain(domain)) return finish("risky", "disposable_domain");
   if (record.isCatchAll) return finish("catch_all", "accept_all", { catchAll: true });
-  if (!context.canProbe()) return finish("unknown", "port_25_blocked");
 
-  if (row.stage === "offline") {
-    return sendToProbe(db, row, domain, mailServerGroup(record.mxHosts, record.provider));
-  }
+  // Helper credits are scarce, so shared inboxes don't get one: they are risky either way.
+  const helper = context.canProbe() || role ? null : (context.helper?.() ?? null);
+  if (!context.canProbe() && !helper) return finish("unknown", "port_25_blocked");
+  if (helper && row.urgent && (await isHelperPaused(db))) return finish("unknown", "daily_limit");
+
+  const serverKey = helper ? HELPER_KEY : mailServerGroup(record.mxHosts, record.provider);
+  if (row.stage === "offline" || row.serverKey !== serverKey) return sendToProbe(db, row, domain, serverKey);
+  if (helper) return askHelper(context, row, subject, helper, onProbe);
 
   const targets = await findTargets(context.dns, record.mxHosts, context.smtp?.allowPrivate);
   if (targets.length) onProbe();
@@ -89,6 +99,42 @@ async function work(context: WorkerContext, row: QueueRow, onProbe: () => void):
     provider: record.provider,
     trustBigProviders: config.trustBigProviders,
   });
+  const retry = outcome.kind === "temporary" && row.attempts === 0 ? config.greylistRetryMs : undefined;
+  return finishRow(db, row, { verdict }, retry);
+}
+
+const CREDIT_CHECK_MS = 60 * 60_000;
+
+async function askHelper(
+  context: WorkerContext, row: QueueRow, subject: Subject, helper: Helper, onProbe: () => void,
+): Promise<void> {
+  const { db, config } = context;
+  onProbe();
+  const answer = await helper.check(subject.email);
+
+  switch (answer.kind) {
+    case "no_credits":
+      await pauseHelper(db, CREDIT_CHECK_MS);
+      if (row.urgent) return finishRow(db, row, { verdict: makeVerdict(subject, "unknown", "daily_limit") });
+      return postponeRow(db, row, 0, false);
+    case "bad_key":
+      context.onHelperRefused?.();
+      return finishRow(db, row, { verdict: makeVerdict(subject, "unknown", "port_25_blocked") });
+    case "too_fast":
+      await pauseHelper(db, 60_000);
+      return postponeRow(db, row, 0, false);
+    case "failed":
+      if (row.attempts === 0 && !row.urgent) return postponeRow(db, row, 60_000, true);
+      return finishRow(db, row, { verdict: makeVerdict(subject, "unknown", "timeout", { smtpMessage: answer.message }) });
+    case "invalid":
+      return finishRow(db, row, { verdict: makeVerdict(subject, "invalid", answer.reason, { smtpMessage: `Checked by ${HELPER_NAME}` }) });
+  }
+
+  const { outcome } = answer;
+  if (outcome.catchAll !== null) await saveCatchAll(db, subject.domain!, outcome.catchAll);
+  // The service weighs up Google and Microsoft itself, so its "safe to send" is taken as it is.
+  const verdict = verdictFromProbe(subject, outcome, { provider: "other", trustBigProviders: true });
+  verdict.smtpMessage ??= `Checked by ${HELPER_NAME}`;
   const retry = outcome.kind === "temporary" && row.attempts === 0 ? config.greylistRetryMs : undefined;
   return finishRow(db, row, { verdict }, retry);
 }
