@@ -19,5 +19,7 @@ test("spots requests from other sites", () => {
   assert.equal(isForeignOrigin("POST", from("null")), true);
   assert.equal(isForeignOrigin("POST", from("https://mxray.test")), false);
   assert.equal(isForeignOrigin("POST", from()), false);
+  const proxied = new Headers({ host: "localhost:3000", "x-forwarded-host": "mxray.test", origin: "https://mxray.test" });
+  assert.equal(isForeignOrigin("POST", proxied), false);
   assert.equal(isForeignOrigin("GET", from("https://evil.test")), false);
 });

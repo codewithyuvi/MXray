@@ -21,5 +21,6 @@ export function proxy(request: NextRequest) {
   if (pathname === "/login" || pathname === "/api/login") return NextResponse.next();
   if (hasAccess(apiKey, request.headers, request.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
   if (isApi) return deny(401, "Send your API key in the Authorization header: Bearer <key>.");
-  return NextResponse.redirect(new URL("/login", request.url));
+  // Not a redirect: behind a reverse proxy, the app doesn't know its public address.
+  return NextResponse.rewrite(new URL("/login", request.url));
 }

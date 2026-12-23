@@ -66,7 +66,7 @@ npm run check:port25
    docker compose --profile app up -d --build
    ```
 
-The web app listens on `127.0.0.1:3000` only. Put a reverse proxy with HTTPS, such as Caddy or nginx, in front of it.
+The web app listens on `127.0.0.1:3000` only. Put a reverse proxy with HTTPS in front of it, such as Caddy or nginx. With nginx, add `proxy_set_header Host $host;` or sign-in will be refused.
 
 You can also host the web app somewhere else. The two parts only share a database, and only the worker needs port 25.
 

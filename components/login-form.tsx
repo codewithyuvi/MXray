@@ -14,7 +14,9 @@ export function LoginForm() {
     setError(null);
     try {
       await postJson("/api/login", { key });
-      window.location.assign("/");
+      // Signed-out visitors see this form at the address they asked for, so reload it.
+      if (window.location.pathname === "/login") window.location.assign("/");
+      else window.location.reload();
     } catch (failure) {
       setError(messageOf(failure));
       setBusy(false);

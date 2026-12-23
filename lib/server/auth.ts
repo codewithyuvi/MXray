@@ -23,7 +23,8 @@ export function isForeignOrigin(method: string, headers: Headers): boolean {
   const origin = headers.get("origin");
   if (!origin) return false;
   try {
-    return new URL(origin).host !== headers.get("host");
+    const { host } = new URL(origin);
+    return host !== headers.get("host") && host !== headers.get("x-forwarded-host");
   } catch {
     return true;
   }
