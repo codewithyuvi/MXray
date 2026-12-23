@@ -20,6 +20,8 @@ export interface WorkerConfig {
   trustBigProviders: boolean;
   dnsServers: string[];
   concurrency: number;
+  /** QuickEmailVerification key, used for mailbox checks when port 25 is blocked. */
+  helperKey: string | null;
 }
 
 export function readWorkerConfig(env: Env = process.env): WorkerConfig {
@@ -40,5 +42,6 @@ export function readWorkerConfig(env: Env = process.env): WorkerConfig {
     trustBigProviders: env.TRUST_BIG_PROVIDERS?.trim() === "true",
     dnsServers: (env.DNS_SERVERS ?? "").split(",").map((server) => server.trim()).filter(Boolean),
     concurrency: numberFrom(env, "WORKER_CONCURRENCY", 8, 1, 50),
+    helperKey: env.QEV_API_KEY?.trim() || null,
   };
 }
