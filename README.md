@@ -49,11 +49,20 @@ npm run worker
 
 Open http://localhost:3000.
 
-Most home connections block port 25, which steps 4 and 5 need. Without it, MXray still does steps 1 to 3 and reports the rest as `port_25_blocked`. To test a machine:
+Most home connections block port 25, which steps 4 and 5 need. To test a machine:
 
 ```sh
 npm run check:port25
 ```
+
+### If port 25 is blocked
+
+MXray still does steps 1 to 3. For the mailbox itself, it can use [QuickEmailVerification](https://quickemailverification.com), which gives 100 free checks a day (as of December 2026):
+
+1. Create an account there and copy your API key.
+2. Set `QEV_API_KEY` in `.env` and restart the worker.
+
+Only addresses that pass steps 1 to 3 are sent to the service. Shared inboxes, saved results and domains known to be catch-all don't use a credit. When the day's credits run out, a list waits and carries on by itself once they renew, as long as the worker is running. If port 25 is open, the service isn't used.
 
 ## Run it on a server
 
