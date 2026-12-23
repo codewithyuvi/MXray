@@ -1,0 +1,36 @@
+{
+  "name": "mxray",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted email checker: finds out if an address can receive mail without sending one.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1",
+    "build": "next build",
+    "start": "next start",
+    "worker": "node --env-file-if-exists=.env worker/index.ts",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "check:port25": "node --env-file-if-exists=.env scripts/check-port25.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-concurrency=1 \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "disposable-email-domains-js": "^2.9.0",
+    "next": "^16.5.3",
+    "papaparse": "^5.7.2",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}
