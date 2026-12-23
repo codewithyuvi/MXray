@@ -47,6 +47,7 @@ main > * { min-width: 0; }
 
 .notice { padding: 0.75rem 1rem; border: 1px solid #d9b877; background: #fbf3e1; border-radius: 6px; font-size: 0.9375rem; }
 .error { color: var(--invalid); font-size: 0.9375rem; }
+.error:empty { position: absolute; }
 
 .button { padding: 0.625rem 1.125rem; border: 1px solid var(--action); border-radius: 6px; background: var(--action); color: #fff; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .button:hover:not(:disabled) { background: #084d5d; }
