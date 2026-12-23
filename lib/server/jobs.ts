@@ -1,6 +1,5 @@
 import type { Status } from "../core/types.ts";
 import { createDb, type Db } from "./db.ts";
-import { isHelperPaused } from "./queue.ts";
 import { toCheckResult, type CheckResult } from "./store.ts";
 
 const globalStore = globalThis as typeof globalThis & { mxrayDb?: Db };
@@ -10,20 +9,13 @@ export const getDb = (): Db => (globalStore.mxrayDb ??= createDb());
 export interface WorkerState {
   online: boolean;
   port25: "open" | "blocked" | "off" | null;
-  /** "limit" means today's free checks are used up. */
-  helper: "off" | "on" | "limit" | "bad_key";
 }
 
 export async function getWorkerState(db: Db): Promise<WorkerState> {
   const { rows } = await db.query(
-    `select port25, helper, last_seen > now() - interval '30 seconds' as online from worker_status`,
+    `select port25, last_seen > now() - interval '30 seconds' as online from worker_status`,
   );
-  const helper = rows[0]?.helper ?? "off";
-  return {
-    online: rows[0]?.online ?? false,
-    port25: rows[0]?.port25 ?? null,
-    helper: helper === "on" && (await isHelperPaused(db)) ? "limit" : helper,
-  };
+  return { online: rows[0]?.online ?? false, port25: rows[0]?.port25 ?? null };
 }
 
 export interface JobSummary {

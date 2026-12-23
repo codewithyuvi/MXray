@@ -72,4 +72,3 @@ create table if not exists worker_status (
   last_seen timestamptz not null,
   port25    text not null
 );
-alter table worker_status add column if not exists helper text not null default 'off';
